@@ -1,0 +1,68 @@
+# ─── .github/workflows/build.yml ─────────────────────────────────────────────
+#  بيبني .exe تلقائياً لما تعمل push على main
+#  وبيرفعه على GitHub Releases
+#  الـ app بعدين بيلاقيه ويحمّله تلقائياً
+# ─────────────────────────────────────────────────────────────────────────────
+name: Build & Publish Desktop App
+
+on:
+  push:
+    tags:
+      - 'v*'          # يشتغل لما تعمل tag زي v1.0.1
+
+  workflow_dispatch:   # تقدر تشغّله يدوياً من GitHub UI
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      # ── 1. Checkout ──────────────────────────────────────────────────────────
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # ── 2. Node.js ───────────────────────────────────────────────────────────
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: front/package-lock.json
+
+      # ── 3. Install backend deps ───────────────────────────────────────────────
+      - name: Install backend dependencies
+        working-directory: back
+        run: npm ci --omit=dev
+
+      # ── 4. Generate Prisma client for Windows ────────────────────────────────
+      - name: Generate Prisma client
+        working-directory: back
+        run: npx prisma generate
+
+      # ── 5. Install frontend deps ──────────────────────────────────────────────
+      - name: Install frontend dependencies
+        working-directory: front
+        run: npm ci
+
+      # ── 6. Build React ────────────────────────────────────────────────────────
+      - name: Build React app
+        working-directory: front
+        run: npm run build
+        env:
+          CI: false
+          REACT_APP_API_URL: http://localhost:5001/api
+
+      # ── 7. Build Electron (.exe) ──────────────────────────────────────────────
+      - name: Build Electron app
+        working-directory: front
+        run: npm run dist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # ── 8. Upload artifacts (for manual download too) ─────────────────────────
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CEO-Management-Setup
+          path: front/dist/*.exe
+          retention-days: 30
